@@ -18,12 +18,20 @@ Five Christmas hot-chocolate mug designs (six cups) modeled in Blender 5.3, each
 
 Every mug also has animated rising steam (96-frame loop).
 
+## Music
+
+The viewer's Music button cycles through off, carols and a track, and the lights glow with the sound.
+
+- Carols: Jingle Bells and Deck the Halls (public domain), played as bells in code
+- Track: The Nymph's Quest by Shane Ivers - https://www.silvermansound.com, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+
 ## What's in the repo
 
 - `blender/ChristmasCocoaMugs.blend`: the scene (Eevee), with a `CocoaMugs` collection for the models and a `Stage` collection for the floor, lights and camera
 - `models/christmas_cocoa_mugs.glb`: glTF export of all the mugs with the steam animation
 - `renders/`: hero shot and one close-up per design
 - `scripts/build_cocoa_mugs.py`: the Python script that builds the whole scene from scratch
+- `audio/the-nymphs-quest.mp3`: the music track
 - `index.html`: the three.js viewer served by GitHub Pages
 
 ## Rebuild it

@@ -33,6 +33,7 @@
   #load { position:fixed; inset:0; display:grid; place-items:center; z-index:3; background:var(--pine); font:15px system-ui, sans-serif; transition:opacity .5s; }
   #load.done { opacity:0; pointer-events:none; }
   a { color:var(--gold); }
+  #credit { margin:8px 0 0; text-align:center; font:11px/1.4 system-ui, sans-serif; opacity:.6; }
 </style>
 <script type="importmap">
 { "imports": {
@@ -54,7 +55,9 @@
     <button id="spin" aria-pressed="true">Auto-spin</button>
     <button id="steam" aria-pressed="true">Steam</button>
     <button id="snow" aria-pressed="true">Snowfall</button>
+    <button id="music" aria-pressed="false">Music: off</button>
   </div>
+  <p id="credit">Music: Jingle Bells and Deck the Halls (public domain carols, played in code) &middot; The Nymph's Quest by Shane Ivers - <a href="https://www.silvermansound.com">https://www.silvermansound.com</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>)</p>
 </div>
 <script type="module">
 import * as THREE from 'three';
@@ -113,13 +116,14 @@ const snowGeo = new THREE.BufferGeometry(); snowGeo.setAttribute('position', new
 const snow = new THREE.Points(snowGeo, new THREE.PointsMaterial({ color:0xffffff, size:0.09, transparent:true, opacity:0.8, depthWrite:false }));
 scene.add(snow);
 
-let mixer = null; const steam = [];
+let mixer = null; const steam = []; const glow = new Map();
 new GLTFLoader().load('models/christmas_cocoa_mugs.glb', (g) => {
   g.scene.traverse(o => {
     if (!o.isMesh) return;
     const isSteam = o.name.startsWith('Steam');
     if (isSteam) { steam.push(o); o.renderOrder = 5; o.material.depthWrite = false; }
     else { o.castShadow = true; o.receiveShadow = true; }
+    if (/Bulb|GoldGlow|SnowflakeGlow/.test(o.material.name)) glow.set(o.material, o.material.emissiveIntensity);
   });
   scene.add(g.scene);
   if (g.animations.length) { mixer = new THREE.AnimationMixer(g.scene); g.animations.forEach(a => mixer.clipAction(a).play()); }
@@ -142,6 +146,45 @@ function toggle(id, fn){ const b=document.getElementById(id); b.onclick=()=>{ co
 toggle('spin', on => controls.autoRotate = on);
 toggle('steam', on => steam.forEach(s => s.visible = on));
 toggle('snow', on => snow.visible = on);
+// ---- music: off -> carols (synth) -> The Nymph's Quest (track) ----
+let AC, master, analyser, lvl, mode = 0, timer = null, srcNode = null, trackBuf = null, nextT = 0, ni = 0;
+const R = null;
+const JINGLE = [[76,1],[76,1],[76,2],[76,1],[76,1],[76,2],[76,1],[79,1],[72,1.5],[74,.5],[76,4],
+  [77,1],[77,1],[77,1.5],[77,.5],[77,1],[76,1],[76,1],[76,.5],[76,.5],[76,1],[74,1],[74,1],[76,1],[74,2],[79,2],
+  [76,1],[76,1],[76,2],[76,1],[76,1],[76,2],[76,1],[79,1],[72,1.5],[74,.5],[76,4],
+  [77,1],[77,1],[77,1.5],[77,.5],[77,1],[76,1],[76,1],[76,.5],[76,.5],[79,1],[79,1],[77,1],[74,1],[72,3],[R,1]];
+const DA = [[79,1.5],[77,.5],[76,1],[74,1],[72,1],[74,1],[76,1],[72,1],[74,.5],[76,.5],[77,.5],[74,.5],[76,1.5],[74,.5],[72,1],[71,1],[72,2]];
+const DECK = [...DA, ...DA, [74,1.5],[76,.5],[77,1],[74,1],[76,1.5],[77,.5],[79,1],[74,1],[76,.5],[78,.5],[79,1],[81,.5],[83,.5],[84,1],[83,1],[81,1],[79,2],
+  [79,1.5],[77,.5],[76,1],[74,1],[72,1],[74,1],[76,1],[72,1],[81,.5],[81,.5],[81,.5],[81,.5],[79,1.5],[77,.5],[76,1],[74,1],[72,3],[R,1]];
+const SEQ = [...JINGLE, ...DECK]; const BEAT = 0.36;
+function ensureAC(){
+  if (!AC) { AC = new (window.AudioContext || window.webkitAudioContext)(); master = AC.createGain(); master.gain.value = 0.5;
+    analyser = AC.createAnalyser(); analyser.fftSize = 256; lvl = new Uint8Array(analyser.frequencyBinCount);
+    master.connect(analyser); analyser.connect(AC.destination); }
+  AC.resume();
+}
+function bell(m, t, d){
+  const f = 440 * Math.pow(2, (m - 69) / 12), g = AC.createGain();
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.28, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.7);
+  [[1, 1], [3, 0.18], [0.5, 0.25]].forEach(([k, a]) => { const o = AC.createOscillator(), og = AC.createGain(); o.frequency.value = f * k; og.gain.value = a; o.connect(og); og.connect(g); o.start(t); o.stop(t + d + 0.75); });
+  g.connect(master);
+}
+function stopMusic(){ if (timer) { clearInterval(timer); timer = null; } if (srcNode) { try { srcNode.stop(); } catch (e) {} srcNode = null; } }
+function startCarols(){ nextT = AC.currentTime + 0.1; ni = 0;
+  timer = setInterval(() => { while (nextT < AC.currentTime + 0.25) { const [m, b] = SEQ[ni]; if (m !== null) bell(m, nextT, b * BEAT); nextT += b * BEAT; ni = (ni + 1) % SEQ.length; } }, 50); }
+async function startTrack(){
+  if (!trackBuf) trackBuf = await AC.decodeAudioData(await (await fetch('audio/the-nymphs-quest.mp3')).arrayBuffer());
+  if (mode !== 2) return;
+  srcNode = AC.createBufferSource(); srcNode.buffer = trackBuf; srcNode.loop = true; srcNode.connect(master); srcNode.start();
+}
+const mb = document.getElementById('music'); const LABELS = ['Music: off', 'Music: carols', "Music: Nymph's Quest"];
+mb.onclick = async () => {
+  mode = (mode + 1) % 3; stopMusic(); mb.textContent = LABELS[mode]; mb.setAttribute('aria-pressed', mode > 0);
+  if (mode === 0) return; ensureAC();
+  if (mode === 1) startCarols();
+  else { try { mb.textContent = 'Loading…'; await startTrack(); if (mode === 2) mb.textContent = LABELS[2]; } catch (e) { console.error(e); mode = 0; mb.textContent = LABELS[0]; mb.setAttribute('aria-pressed', false); } }
+};
+let pulse = 0; window.__lvl = () => pulse;
 renderer.domElement.addEventListener('pointerdown', ()=>{ goalD = null; });
 renderer.domElement.addEventListener('wheel', ()=>{ goalD = null; }, { passive:true });
 
@@ -157,6 +200,8 @@ function tick(){
     if (Math.abs(nd - goalD) < 0.02) goalD = null;
   }
   if (snow.visible) { for (let i=0;i<N;i++){ pos[i*3+1]-=vel[i]*dt; pos[i*3]+=Math.sin(pos[i*3+1]+i)*dt*0.15; if(pos[i*3+1]<0) pos[i*3+1]=18; } snowGeo.attributes.position.needsUpdate = true; }
+  if (analyser && mode > 0) { analyser.getByteFrequencyData(lvl); let s = 0; for (let i = 0; i < lvl.length; i++) s = Math.max(s, lvl[i]); pulse = Math.max(s / 255, pulse * 0.9); } else pulse *= 0.9;
+  glow.forEach((base, m) => { m.emissiveIntensity = base * (1 + 2.5 * pulse); });
   controls.update();
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
