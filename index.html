@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Christmas Cocoa Mugs | 3D Viewer</title>
+<meta name="description" content="Five Christmas hot chocolate mug designs modeled in Blender by Jaineil Rana. Spin them in 3D in your browser.">
+<meta property="og:image" content="renders/hero.png">
+<style>
+  :root { --pine:#0c2420; --pine2:#143730; --cream:#f6efe2; --red:#c8202a; --gold:#e8b24a; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--pine); color:var(--cream); font-family: Georgia, "Times New Roman", serif; overflow:hidden; }
+  canvas { display:block; position:fixed; inset:0; }
+  header { position:fixed; top:0; left:0; right:0; padding:18px 22px; pointer-events:none; z-index:2;
+           background:linear-gradient(#0c2420e6, #0c242000); }
+  h1 { margin:0; font-size:clamp(20px, 3.2vw, 34px); letter-spacing:.5px; font-weight:normal; }
+  h1 b { color:var(--gold); font-weight:normal; }
+  header p { margin:4px 0 0; font:13px/1.4 system-ui, sans-serif; opacity:.75; }
+  #panel { position:fixed; left:0; right:0; bottom:0; z-index:2; padding:14px 16px 18px;
+           background:linear-gradient(#0c242000, #0c2420f2 45%); }
+  #info { max-width:720px; margin:0 auto 10px; text-align:center; min-height:44px; }
+  #info strong { display:block; font-size:19px; color:var(--gold); font-weight:normal; }
+  #info span { font:13px/1.45 system-ui, sans-serif; opacity:.85; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; }
+  button { font:13px system-ui, sans-serif; color:var(--cream); background:var(--pine2); border:1px solid #ffffff2e;
+           padding:9px 14px; border-radius:999px; cursor:pointer; min-height:38px; }
+  button:hover { border-color:var(--gold); }
+  button:focus-visible { outline:2px solid var(--gold); outline-offset:2px; }
+  button[aria-pressed="true"] { background:var(--red); border-color:var(--red); }
+  .row.small { margin-top:8px; }
+  .row.small button { background:transparent; }
+  .row.small button[aria-pressed="true"] { background:#ffffff1f; border-color:var(--gold); }
+  #load { position:fixed; inset:0; display:grid; place-items:center; z-index:3; background:var(--pine); font:15px system-ui, sans-serif; transition:opacity .5s; }
+  #load.done { opacity:0; pointer-events:none; }
+  a { color:var(--gold); }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="load">Pouring the cocoa&hellip;</div>
+<header>
+  <h1>Christmas <b>Cocoa Mugs</b></h1>
+  <p>Modeled in Blender by Jaineil Rana &middot; drag to orbit, scroll or pinch to zoom &middot; <a style="pointer-events:auto" href="https://github.com/JaiGod/christmas-cocoa-mugs">GitHub</a></p>
+</header>
+<div id="panel">
+  <div id="info"><strong id="iname"></strong><span id="idesc"></span></div>
+  <div class="row" id="mugs"></div>
+  <div class="row small">
+    <button id="spin" aria-pressed="true">Auto-spin</button>
+    <button id="steam" aria-pressed="true">Steam</button>
+    <button id="snow" aria-pressed="true">Snowfall</button>
+  </div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const MUGS = [
+  { name:'The whole collection', desc:'Five designs, six cups, one snowy table.', t:[0,1.2,-0.4], d:15 },
+  { name:'Classic Snowflake Swirl', desc:'Piped whipped cream, peppermint stick and candy cane, gingerbread cookies. Added: a glowing gold star topper and gold rim.', t:[-3.1,2.0,-2.4], d:6.5 },
+  { name:'Marshmallow Snowman', desc:'A cloud of marshmallows on a snow-dusted saucer. Added: a marshmallow snowman with scarf, carrot nose and twig arms.', t:[-4.0,1.2,1.6], d:6.5 },
+  { name:'Icing Drip', desc:'Marshmallow pile with icing running down the rim. Added: a candy-cane handle, sprinkles and a gingerbread star.', t:[0,1.2,1.6], d:6.5 },
+  { name:'Folk-Art Twins', desc:'Red and green fluted cups with chocolate drizzle, holly and sugar pearls. Added: gold rims, gold star sprinkles and ribbon curls.', t:[2.7,2.0,-2.4], d:8 },
+  { name:'Nordic Reindeer', desc:'Tall mug with reindeer band, cinnamon, gift box, star anise and holly. Added: glowing tree lights and a fairy-light string.', t:[4.0,1.1,1.5], d:7 },
+];
+
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0c2420);
+scene.fog = new THREE.Fog(0x0c2420, 26, 60);
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.55;
+
+const camera = new THREE.PerspectiveCamera(40, innerWidth/innerHeight, 0.1, 200);
+camera.position.set(0, 7, 16);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI * 0.49;
+controls.minDistance = 2.5; controls.maxDistance = 30;
+controls.autoRotate = true; controls.autoRotateSpeed = 0.7;
+controls.target.set(0, 1.2, -0.4);
+
+const sun = new THREE.DirectionalLight(0xfff0dd, 2.6);
+sun.position.set(-7, 12, 9); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left:-11, right:11, top:9, bottom:-9, near:1, far:40 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+scene.add(sun);
+scene.add(new THREE.HemisphereLight(0xbfd8ff, 0x1a3a30, 0.5));
+
+const floor = new THREE.Mesh(new THREE.CircleGeometry(60, 64), new THREE.MeshStandardMaterial({ color:0xdfe7f0, roughness:0.95 }));
+floor.rotation.x = -Math.PI/2; floor.receiveShadow = true; scene.add(floor);
+
+// snowfall
+const N = 900, pos = new Float32Array(N*3), vel = new Float32Array(N);
+for (let i=0;i<N;i++){ pos[i*3]=(Math.random()-.5)*40; pos[i*3+1]=Math.random()*18; pos[i*3+2]=(Math.random()-.5)*40; vel[i]=.5+Math.random(); }
+const snowGeo = new THREE.BufferGeometry(); snowGeo.setAttribute('position', new THREE.BufferAttribute(pos,3));
+const snow = new THREE.Points(snowGeo, new THREE.PointsMaterial({ color:0xffffff, size:0.09, transparent:true, opacity:0.8, depthWrite:false }));
+scene.add(snow);
+
+let mixer = null; const steam = [];
+new GLTFLoader().load('models/christmas_cocoa_mugs.glb', (g) => {
+  g.scene.traverse(o => {
+    if (!o.isMesh) return;
+    const isSteam = o.name.startsWith('Steam');
+    if (isSteam) { steam.push(o); o.renderOrder = 5; o.material.depthWrite = false; }
+    else { o.castShadow = true; o.receiveShadow = true; }
+  });
+  scene.add(g.scene);
+  if (g.animations.length) { mixer = new THREE.AnimationMixer(g.scene); g.animations.forEach(a => mixer.clipAction(a).play()); }
+  document.getElementById('load').classList.add('done');
+}, undefined, (e) => { document.getElementById('load').textContent = 'Could not load the model. Please refresh.'; console.error(e); });
+
+// UI
+const goalT = new THREE.Vector3().copy(controls.target); let goalD = null;
+const row = document.getElementById('mugs'); const btns = [];
+function pick(i){
+  const m = MUGS[i];
+  document.getElementById('iname').textContent = m.name;
+  document.getElementById('idesc').textContent = m.desc;
+  goalT.set(...m.t); goalD = m.d;
+  btns.forEach((b,k)=>b.setAttribute('aria-pressed', k===i));
+}
+MUGS.forEach((m,i)=>{ const b=document.createElement('button'); b.textContent = i? i+'. '+m.name : 'All'; b.onclick=()=>pick(i); row.appendChild(b); btns.push(b); });
+pick(0);
+function toggle(id, fn){ const b=document.getElementById(id); b.onclick=()=>{ const on=b.getAttribute('aria-pressed')!=='true'; b.setAttribute('aria-pressed', on); fn(on); }; }
+toggle('spin', on => controls.autoRotate = on);
+toggle('steam', on => steam.forEach(s => s.visible = on));
+toggle('snow', on => snow.visible = on);
+renderer.domElement.addEventListener('pointerdown', ()=>{ goalD = null; });
+renderer.domElement.addEventListener('wheel', ()=>{ goalD = null; }, { passive:true });
+
+const clock = new THREE.Clock(); const v = new THREE.Vector3();
+function tick(){
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (mixer) mixer.update(dt);
+  controls.target.lerp(goalT, 1 - Math.pow(0.02, dt));
+  if (goalD !== null) {
+    v.copy(camera.position).sub(controls.target);
+    const d = v.length(); const nd = d + (goalD - d) * (1 - Math.pow(0.03, dt));
+    camera.position.copy(controls.target).add(v.multiplyScalar(nd / d));
+    if (Math.abs(nd - goalD) < 0.02) goalD = null;
+  }
+  if (snow.visible) { for (let i=0;i<N;i++){ pos[i*3+1]-=vel[i]*dt; pos[i*3]+=Math.sin(pos[i*3+1]+i)*dt*0.15; if(pos[i*3+1]<0) pos[i*3+1]=18; } snowGeo.attributes.position.needsUpdate = true; }
+  controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}
+tick();
+addEventListener('resize', ()=>{ camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+</script>
+</body>
+</html>
